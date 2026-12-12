@@ -33,7 +33,8 @@ int use_indirect_result(int mode) {
 
 // CIR-LABEL: cir.func {{.*}}@_Z19use_indirect_resulti(
 // CIR: %[[SLOT:[^ ]+]] = cir.alloca "result"
-// CIR: cir.try_call @_Z4makei(%[[SLOT]], %{{[^)]+}}) ^[[OK:bb[0-9]+]], ^[[UNWIND:bb[0-9]+]]
+// CIR: cir.try_call @_Z4makei(%[[SLOT]], %{{[^)]+}})
+// CIR-SAME: ^[[OK:bb[0-9]+]], ^[[UNWIND:bb[0-9]+]]
 // CIR-SAME: llvm.sret = !rec_Result
 // CIR: ^[[OK]]:
 // CIR-NOT: cir.store
@@ -43,7 +44,8 @@ int use_indirect_result(int mode) {
 // CIR: cir.eh.initiate
 
 // LLVM-LABEL: define {{.*}}@_Z19use_indirect_resulti(
-// LLVM: invoke void @_Z4makei(ptr {{.*}}sret(%struct.Result) align 8 %[[SLOT:[^,]+]],
+// LLVM: invoke void @_Z4makei(
+// LLVM-SAME: ptr {{.*}}sret(%struct.Result) align 8 %[[SLOT:[^,]+]],
 // LLVM-NEXT: to label %[[OK:[^ ]+]] unwind label %[[UNWIND:[^ ]+]]
 // LLVM: [[OK]]:
 // LLVM: call void @_ZN6ResultD1Ev(ptr {{.*}}%[[SLOT]])
@@ -63,10 +65,12 @@ int use_register_result(Pair (*fn)(int), int mode) {
 }
 
 // CIR-LABEL: cir.func {{.*}}@_Z19use_register_result
-// CIR: %[[VALUE:[^ ]+]] = cir.try_call %{{[^ (]+}}(%{{[^)]+}}) ^[[OK:bb[0-9]+]], ^[[UNWIND:bb[0-9]+]]
-// CIR-SAME: -> !u64i
+// CIR: %[[VALUE:[^ ]+]] = cir.try_call %{{[^ (]+}}(%{{[^)]+}})
+// CIR-SAME: ^[[OK:bb[0-9]+]], ^[[UNWIND:bb[0-9]+]] {{.*}} -> !u64i
 // CIR: ^[[OK]]:
 // CIR-NEXT: cir.store %[[VALUE]],
+// CIR-NEXT: %{{[^ ]+}} = cir.cast bitcast
+// CIR-NEXT: cir.copy
 // CIR: ^[[UNWIND]]:
 // CIR-NEXT: %{{[^ ]+}} = cir.eh.initiate
 

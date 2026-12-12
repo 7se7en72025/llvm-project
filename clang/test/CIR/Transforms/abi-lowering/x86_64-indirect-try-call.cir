@@ -165,3 +165,42 @@ module attributes {
   // CHECK: cir.try_call %[[TARGET]](%{{[^)]+}}) ^bb1, ^bb2
   // CHECK-SAME: !cir.ptr<!cir.func<(!u64i, ...) -> !s32i>>
 }
+
+// -----
+
+!s32i = !cir.int<s, 32>
+!rec_Pair = !cir.struct<"Pair" {data !s32i, data !s32i}>
+
+module attributes {
+  cir.triple = "x86_64-unknown-linux-gnu",
+  dlti.dl_spec = #dlti.dl_spec<
+    #dlti.dl_entry<i32, dense<32>: vector<2xi64>>,
+    #dlti.dl_entry<i64, dense<64>: vector<2xi64>>>
+} {
+  cir.func private @make_pair() -> !rec_Pair requires_call_conv_lowering
+
+  // The backedge sets up a second predecessor. Result conversion must run
+  // once on entry from the call, outside the loop.
+  cir.func @normal_backedge(%dest: !cir.ptr<!rec_Pair>, %again: !cir.bool)
+      requires_call_conv_lowering {
+    %value = cir.try_call @make_pair() ^loop, ^unwind : () -> !rec_Pair
+  ^loop:
+    cir.store %value, %dest : !rec_Pair, !cir.ptr<!rec_Pair>
+    cir.brcond %again ^loop, ^exit
+  ^exit:
+    cir.return
+  ^unwind:
+    cir.return
+  }
+
+  // CHECK-LABEL: cir.func @normal_backedge(
+  // CHECK: %[[V:[^ ]+]] = cir.try_call @make_pair() ^[[EDGE:bb[0-9]+]], ^[[UNWIND:bb[0-9]+]] : () -> !u64i
+  // CHECK: ^[[EDGE]]:
+  // CHECK-NEXT: cir.store %[[V]],
+  // CHECK: cir.br ^[[LOOP:bb[0-9]+]]
+  // CHECK: ^[[LOOP]]:
+  // CHECK-NEXT: cir.copy
+  // CHECK-NEXT: cir.brcond %arg1 ^[[LOOP]], ^{{bb[0-9]+}}
+  // CHECK: ^[[UNWIND]]:
+  // CHECK-NEXT: cir.return
+}

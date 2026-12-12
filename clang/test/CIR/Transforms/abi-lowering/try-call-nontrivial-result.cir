@@ -1,30 +1,5 @@
-// RUN: not cir-opt %s -cir-call-conv-lowering=target=x86_64 -split-input-file \
+// RUN: not cir-opt %s -cir-call-conv-lowering=target=x86_64 \
 // RUN:   2>&1 | FileCheck %s
-
-!s32i = !cir.int<s, 32>
-!rec_Pair = !cir.struct<"Pair" {data !s32i, data !s32i}>
-
-module attributes {
-  cir.triple = "x86_64-unknown-linux-gnu",
-  dlti.dl_spec = #dlti.dl_spec<
-    #dlti.dl_entry<i32, dense<32>: vector<2xi64>>,
-    #dlti.dl_entry<i64, dense<64>: vector<2xi64>>>
-} {
-  cir.func private @make_pair() -> !rec_Pair requires_call_conv_lowering
-
-  // The result is unavailable along the exceptional edge.
-  cir.func @use_on_unwind(%dest: !cir.ptr<!rec_Pair>) requires_call_conv_lowering {
-    %value = cir.try_call @make_pair() ^normal, ^unwind : () -> !rec_Pair
-  ^normal:
-    cir.return
-  ^unwind:
-    // CHECK: error: 'cir.store' op try_call result used outside its normal edge
-    cir.store %value, %dest : !rec_Pair, !cir.ptr<!rec_Pair>
-    cir.return
-  }
-}
-
-// -----
 
 !s64i = !cir.int<s, 64>
 !rec_Result = !cir.struct<"Result" {data !s64i, data !s64i, data !s64i}>

@@ -1713,40 +1713,37 @@ static mlir::Operation *createRewrittenCall(mlir::OpBuilder &builder,
   return newCall;
 }
 
-/// Materialize a rewritten result on the normal edge of a try_call. The
-/// normal destination can have other predecessors, and the unwind edge
-/// never produces a result.
-static mlir::LogicalResult
-setCallResultInsertionPoint(mlir::OpBuilder &builder, mlir::Operation *oldCall,
-                            mlir::Operation *newCall) {
+/// A try_call produces its result on the normal edge. Split that edge if
+/// inserting into the normal destination would also run on another path.
+static void setCallResultInsertionPoint(mlir::OpBuilder &builder,
+                                        mlir::Operation *newCall) {
   auto tryCall = mlir::dyn_cast<cir::TryCallOp>(newCall);
   if (!tryCall) {
     builder.setInsertionPointAfter(newCall);
-    return mlir::success();
+    return;
   }
 
   mlir::Block *dest = tryCall.getNormalDest();
-  if (dest->getNumArguments())
-    return oldCall->emitOpError("normal destination with block arguments "
-                                "cannot materialize an ABI result");
+  assert(!dest->getNumArguments() &&
+         "verified try_call has no block arguments");
+  // Both the old and rebuilt calls still have successor uses at this point.
+  if (dest != tryCall.getUnwindDest() &&
+      dest->getUniquePredecessor() == tryCall->getBlock()) {
+    builder.setInsertionPointToStart(dest);
+    return;
+  }
+
   mlir::Block *edge = builder.createBlock(dest);
   auto branch = cir::BrOp::create(builder, newCall->getLoc(), dest);
   tryCall->setSuccessor(edge, 0);
-  // Until the old terminator is erased, it defines this block's successors.
-  oldCall->setSuccessor(edge, 0);
-  mlir::DominanceInfo dominance;
-  for (mlir::Operation *user : oldCall->getResult(0).getUsers())
-    if (!dominance.properlyDominates(branch, user))
-      return user->emitOpError("try_call result used outside its normal edge");
   builder.setInsertionPoint(branch);
-  return mlir::success();
 }
 
 /// For an indirect call, prepend the callee function pointer as operand 0 so
-/// CallOp::create rebuilds it as an indirect call, bitcasting it to a function
-/// pointer that takes \p args, less the last \p numEllipsisArgs, and returns
-/// \p retTy.  Those last arguments were passed through the callee's ellipsis
-/// and stay out of the function type, as in classic CodeGen's
+/// the rebuilt call or try_call remains indirect. Cast the operand to a
+/// function pointer that takes \p args, less the last \p numEllipsisArgs, and
+/// returns \p retTy. Those last arguments were passed through the callee's
+/// ellipsis and stay out of the function type, as in classic CodeGen's
 /// GetFunctionType: LLVM treats operands past a call's function type as
 /// variadic, and some backends pass variadic arguments differently.  No-op
 /// for direct calls.
@@ -1781,11 +1778,10 @@ static void prependIndirectCallee(cir::CIRCallOpInterface call,
 }
 
 /// Rewrite an indirect-return (sret) call site: prepend a return-slot pointer
-/// as operand 0, make the call return void, and either reuse a dominating
-/// single-use store destination as the slot (so construction flows directly
-/// into it) or allocate a fresh slot and point the result's uses at it, a
-/// record's through rewireRecordUses and any other type's through a load of the
-/// slot after the call.  \p newArgs is the already-shaped (Ignore-dropped,
+/// as operand 0 and make the call return void. Reuse the destination of a
+/// single store when safe or allocate a new slot. For a try_call, any
+/// reconstruction of the result from the new slot happens on the normal
+/// edge. \p newArgs is the already-shaped (Ignore-dropped,
 /// coercion-applied) non-sret argument list, the last \p numEllipsisArgs of
 /// which were passed through the callee's ellipsis.  The caller guarantees the
 /// call has a result and an indirect-return classification.  Fails, after
@@ -1890,9 +1886,7 @@ mlir::LogicalResult rewriteIndirectReturnCall(
     // byte-copy of the record.
     reuseStore->erase();
   } else if (!result.use_empty()) {
-    if (failed(
-            setCallResultInsertionPoint(builder, call.getOperation(), newCall)))
-      return mlir::failure();
+    setCallResultInsertionPoint(builder, newCall);
     if (mlir::isa<cir::RecordType>(origRetTy)) {
       SmallPtrSet<mlir::Operation *, 1> noExceptions;
       if (failed(rewireRecordUses(builder, call.getLoc(), result, sretSlot,
@@ -2575,8 +2569,7 @@ CIRABIRewriteContext::rewriteCallSite(mlir::Operation *callOp,
   // is stored into a coercion slot where the old call's uses find the original
   // type.
   if (returnNeedsCoercion && !result.use_empty()) {
-    if (failed(setCallResultInsertionPoint(builder, callOp, newCall)))
-      return mlir::failure();
+    setCallResultInsertionPoint(builder, newCall);
     SmallPtrSet<mlir::Operation *, 4> coercionOps;
     if (failed(emitCoercionAndReplaceUses(
             builder, call.getLoc(), origRetTy, newCall->getResult(0), result,
@@ -2609,8 +2602,7 @@ CIRABIRewriteContext::rewriteCallSite(mlir::Operation *callOp,
     // those uses remain well-formed without pretending we have a real
     // value at the ABI boundary.
     if (!result.use_empty()) {
-      if (failed(setCallResultInsertionPoint(builder, callOp, newCall)))
-        return mlir::failure();
+      setCallResultInsertionPoint(builder, newCall);
       mlir::Value poison =
           createIgnoredValue(builder, call.getLoc(), origRetTy);
       result.replaceAllUsesWith(poison);
