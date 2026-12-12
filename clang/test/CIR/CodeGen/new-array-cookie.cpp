@@ -34,3 +34,36 @@ S *allocArray(int n) {
 // LLVM:   %[[ALLOC:.*]] = call {{.*}} ptr @_Znam
 // LLVM:   store i64 %{{.*}}, ptr %[[ALLOC]], align 8
 // LLVM:   %[[DATA:.*]] = getelementptr inbounds i8, ptr %[[ALLOC]], i64 8
+
+// With no matching placement delete, the adjusted pointer must reach the
+// caller directly from the non-null arm, without a delete cleanup slot.
+void *operator new[](__SIZE_TYPE__, int) noexcept;
+struct T {
+  T(int);
+  ~T();
+};
+
+T *allocNothrow() { return new (0) T[2]{{1}, {2}}; }
+
+// CIR-LABEL: @_Z12allocNothrowv
+// CIR: %[[ALLOC:.*]] = cir.call @_Znami(
+// CIR: %[[OK:.*]] = cir.cmp ne %[[ALLOC]],
+// CIR: %[[RESULT:.*]] = cir.ternary(%[[OK]], true {
+// CIR:   %[[BYTES:.*]] = cir.cast bitcast %[[ALLOC]]
+// CIR:   %[[DATA:.*]] = cir.ptr_stride inbounds %[[BYTES]],
+// CIR:   %[[RAW:.*]] = cir.cast bitcast %[[DATA]]
+// CIR:   %[[FIRST:.*]] = cir.cast bitcast %[[RAW]]
+// CIR:   cir.call @_ZN1TC1Ei(%[[FIRST]],
+// CIR:   cir.yield %[[FIRST]] : !cir.ptr<!rec_T>
+// CIR: }, false {
+// CIR:   %[[NULL:.*]] = cir.const #cir.ptr<null> : !cir.ptr<!rec_T>
+// CIR:   cir.yield %[[NULL]]
+// CIR: cir.store %[[RESULT]],
+
+// LLVM-LABEL: @_Z12allocNothrowv
+// LLVM: %[[ALLOC:.*]] = call {{.*}}ptr @_Znami(
+// LLVM: store i64 2, ptr %[[ALLOC]], align 8
+// LLVM: %[[DATA:.*]] = getelementptr inbounds i8, ptr %[[ALLOC]], i64 8
+// LLVM: invoke void @_ZN1TC1Ei(ptr {{.*}}%[[DATA]],
+// LLVM: %[[RESULT:.*]] = phi ptr {{.*}}[ %[[DATA]], %{{.*}} ]
+// LLVM: ret ptr %[[RESULT]]
