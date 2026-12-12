@@ -1,7 +1,7 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fclangir -emit-llvm %s -o - \
-// RUN:   | FileCheck %s --check-prefixes=CHECK,CIR
+// RUN:   | FileCheck %s --check-prefixes=LLVM,CIR
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-llvm %s -o - \
-// RUN:   | FileCheck %s --check-prefixes=CHECK,OGCG
+// RUN:   | FileCheck %s --check-prefixes=LLVM,OGCG
 
 _Alignas(32) volatile _Complex int device;
 
