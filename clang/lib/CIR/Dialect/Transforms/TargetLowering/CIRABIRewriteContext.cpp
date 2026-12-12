@@ -1846,8 +1846,7 @@ mlir::LogicalResult rewriteIndirectReturnCall(
     if (tryCall && !result.use_empty() &&
         passesCallerStorage(call->getParentOfType<mlir::ModuleOp>(), origRetTy))
       return tryCall.emitOpError(
-          "cannot reuse the destination of a non-trivial "
-          "indirect result");
+          "cannot reuse the destination of a non-trivial indirect result");
     cir::PointerType allocaPtrTy = getAllocaPtrTy(origRetTy, dl);
     auto slot = cir::AllocaOp::create(
         builder, call.getLoc(), allocaPtrTy,
