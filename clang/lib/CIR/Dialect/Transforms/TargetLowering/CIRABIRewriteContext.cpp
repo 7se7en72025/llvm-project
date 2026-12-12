@@ -1842,8 +1842,7 @@ mlir::LogicalResult rewriteIndirectReturnCall(
     }
   }
   if (!sretSlot) {
-    // A non-trivial result must be constructed into its destination. A
-    // temporary followed by a byte copy would change the object's identity.
+    // A non-trivial result must be constructed into its destination.
     if (tryCall && !result.use_empty() &&
         passesCallerStorage(call->getParentOfType<mlir::ModuleOp>(), origRetTy))
       return tryCall.emitOpError(
